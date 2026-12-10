@@ -24,6 +24,10 @@ the existing `ixo-blocksync` v4 GraphQL API.
 | `GET /` | Plain liveness text ("API is Running") |
 | `GET /healthz` | Liveness with a DB round-trip |
 
+API reference: [`docs/schema.graphql`](docs/schema.graphql) is the GraphQL schema as served
+on mainnet, testnet and devnet (exported by the server on boot, copied 2026-12-10), and
+[`docs/openapi.yaml`](docs/openapi.yaml) describes the plain HTTP routes.
+
 ## Searching inside `Message.value` (JSONB containment)
 
 "Every message that mentions object X" is an index lookup. `Message.value`
