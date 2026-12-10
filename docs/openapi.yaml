@@ -1,0 +1,346 @@
+openapi: 3.1.0
+info:
+  title: IXO Blocksync GraphQL API (plain HTTP routes)
+  version: 0.1.0
+  summary: Plain HTTP routes beside the Blocksync GraphQL API.
+  description: |
+    IXO Blocksync is the read API over indexed IXO Protocol chain data: entities, claims,
+    tokens, DAOs, transactions, messages, IID documents, names, bonds and tokenomics. The
+    main interface is GraphQL (`POST /graphql`, PostGraphile 5 with the V4-compatible
+    schema). GraphQL is not described here: its full schema is in
+    [`docs/schema.graphql`](https://github.com/ixofoundation/ixo-blocksync-api/blob/develop/docs/schema.graphql),
+    each server also serves its current schema at `GET /graphql/schema.graphql`, and
+    `GET /graphiql` opens an interactive explorer in the browser. There are no mutations
+    or subscriptions; the API is read-only.
+
+    This file describes the plain HTTP routes that sit beside GraphQL: an IPFS proxy, the
+    schema download and two liveness checks.
+
+    **Who may use it.** Anyone. No route needs a credential, and CORS is open to every
+    origin.
+
+    **Limits.** Each client IP may make 200 requests per second (all routes together,
+    GraphQL included). Responses carry the IETF draft rate-limit headers `RateLimit-Policy`,
+    `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`; over the limit the server
+    answers `429`. GraphQL request bodies are limited to 500 kB, database statements time
+    out after 8 seconds, and GraphQL query batching (an array of operations in one POST) is
+    not supported. `GET /api/ipfs/{cid}` additionally shares a server-wide budget of 200
+    upstream IPFS fetches per minute per server instance, so a busy period makes it slower
+    rather than failing.
+
+    **Networks.** Mainnet, testnet and devnet each have their own deployment over their own
+    chain's data. Devnet gets new releases first, then testnet, then mainnet; on
+    2026-12-10 all three served the same schema. Data differs per chain.
+
+    Source: https://github.com/ixofoundation/ixo-blocksync-api (src/app.ts, src/rest/).
+  contact:
+    name: IXO
+    url: https://github.com/ixofoundation/ixo-blocksync-api
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: https://blocksync-graphql.ixo.earth
+    description: Mainnet
+  - url: https://testnet-blocksync-graphql.ixo.earth
+    description: Testnet
+  - url: https://devnet-blocksync-graphql.ixo.earth
+    description: Devnet
+security: []
+tags:
+  - name: IPFS
+    description: Fetch IPFS documents referenced by indexed chain data.
+  - name: Schema
+    description: Download the GraphQL schema the server is running.
+  - name: System
+    description: Liveness and readiness checks.
+x-ixo:
+  id: ixo-blocksync-api
+  category: data
+  status: live
+  networks:
+    - mainnet
+    - testnet
+    - devnet
+  repo: https://github.com/ixofoundation/ixo-blocksync-api
+  mcp: null
+  sdk: []
+  authGuide: No credential is needed; send requests directly (GraphQL as POST /graphql with a JSON body).
+x-ixo-graphql:
+  endpoint: /graphql
+  schema: docs/schema.graphql
+  explorer: /graphiql
+x-ixo-omitted:
+  - group: GraphQL endpoint (POST /graphql)
+    reason: GraphQL, described by docs/schema.graphql rather than OpenAPI.
+  - group: GraphQL explorer (GET /graphiql)
+    reason: Browser UI (Ruru/GraphiQL), not an API.
+  - group: Collection claims list (GET /api/claims/collection/{id}/claims)
+    reason: Withheld from the published reference for now; use the GraphQL claims connection filtered by collectionId instead.
+paths:
+  /api/ipfs/{cid}:
+    get:
+      operationId: getIpfsDocument
+      summary: Fetch an IPFS document by CID
+      description: |
+        Fetches `cid` from the IXO IPFS gateway (`https://ipfs.gateway.ixo.world/ipfs/{cid}`)
+        and returns its bytes. Read-only and idempotent; no data is stored.
+
+        The upstream request is retried up to 3 times on network errors and waits while the
+        gateway answers `429`, so a slow response is normal under load. Directories and HTML
+        are not served: an upstream response with no content type or a `text/html` type
+        gives `404`.
+
+        Only these content types are passed through as-is: `image/png`, `image/jpeg`,
+        `image/gif`, `image/webp`, `image/avif`, `application/json`, `application/pdf`,
+        `text/plain`, `video/mp4`, `audio/mpeg`. Every other type (for example
+        `image/svg+xml` or XML) is returned as `application/octet-stream`. Every response
+        carries `X-Content-Type-Options: nosniff` and
+        `Content-Security-Policy: default-src 'none'; sandbox`.
+      tags:
+        - IPFS
+      parameters:
+        - name: cid
+          in: path
+          required: true
+          description: IPFS content identifier (CIDv0 or CIDv1). The server does not validate it before asking the gateway.
+          schema:
+            type: string
+            minLength: 1
+          example: bafkreiexampleexampleexampleexampleexampleexampleexamplexxx
+      responses:
+        '200':
+          description: The document bytes.
+          headers:
+            Content-Type:
+              description: The upstream content type when it is in the pass-through list above, otherwise `application/octet-stream`.
+              schema:
+                type: string
+            Content-Length:
+              schema:
+                type: integer
+            X-Content-Type-Options:
+              schema:
+                type: string
+                const: nosniff
+            Content-Security-Policy:
+              schema:
+                type: string
+                const: default-src 'none'; sandbox
+            RateLimit-Limit:
+              $ref: '#/components/headers/RateLimitLimit'
+            RateLimit-Remaining:
+              $ref: '#/components/headers/RateLimitRemaining'
+            RateLimit-Reset:
+              $ref: '#/components/headers/RateLimitReset'
+          content:
+            application/json:
+              schema:
+                description: Any JSON document stored on IPFS.
+              example:
+                '@context': https://www.w3.org/2018/credentials/v1
+                type:
+                  - VerifiableCredential
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+            image/png:
+              schema:
+                type: string
+                contentMediaType: image/png
+            text/plain:
+              schema:
+                type: string
+        '404':
+          description: |
+            The document could not be fetched (unknown CID, upstream error after retries) or it
+            is a directory or HTML page. The body is the error text, for example
+            `Document not found` or `failed to get <cid> - [504] Gateway Timeout`.
+          content:
+            text/html:
+              schema:
+                $ref: '#/components/schemas/PlainTextError'
+              example: Document not found
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /graphql/schema.graphql:
+    get:
+      operationId: getGraphqlSchema
+      summary: Download the GraphQL schema (SDL)
+      description: |
+        Returns the GraphQL schema this server is running, in SDL. The server writes the file
+        when it starts, from the database it serves, so it always matches the live
+        `POST /graphql` endpoint of that network. Static file: supports `ETag` /
+        `If-None-Match` and `Last-Modified` / `If-Modified-Since`.
+      tags:
+        - Schema
+      responses:
+        '200':
+          description: The schema in GraphQL SDL, served as `application/octet-stream`.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Last-Modified:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+              example: |
+                type Query implements Node {
+                  query: Query!
+                  nodeId: ID!
+                }
+        '304':
+          description: Not modified since the `ETag` or date the client sent.
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Readiness check with database round-trip
+      description: |
+        Runs `SELECT 1` against the database and reports the block-aware response cache
+        counters. Read-only. The cache counters are process-local (per server instance) and
+        are for operators; do not build on them.
+      tags:
+        - System
+      responses:
+        '200':
+          description: The database answered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthOk'
+              example:
+                ok: true
+                cache:
+                  enabled: true
+                  entries: 14
+                  hits: 1200
+                  misses: 3400
+                  invalidations: 250
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: The database did not answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthError'
+              example:
+                ok: false
+                error: Connection terminated due to connection timeout
+  /:
+    get:
+      operationId: getRoot
+      summary: Liveness text
+      description: Returns the fixed text `API is Running`. Does not touch the database.
+      tags:
+        - System
+      responses:
+        '200':
+          description: The process is up.
+          content:
+            text/html:
+              schema:
+                type: string
+                const: API is Running
+              example: API is Running
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+components:
+  headers:
+    RateLimitLimit:
+      description: Requests allowed per window for this client IP (200).
+      schema:
+        type: integer
+        example: 200
+    RateLimitRemaining:
+      description: Requests left in the current window.
+      schema:
+        type: integer
+        example: 199
+    RateLimitReset:
+      description: Seconds until the window resets.
+      schema:
+        type: integer
+        example: 1
+    RateLimitPolicy:
+      description: The limit policy, `200;w=1` (200 requests per 1-second window).
+      schema:
+        type: string
+        example: 200;w=1
+  responses:
+    TooManyRequests:
+      description: More than 200 requests in one second from this IP. Wait for `RateLimit-Reset` seconds.
+      headers:
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimitPolicy'
+        RateLimit-Limit:
+          $ref: '#/components/headers/RateLimitLimit'
+        RateLimit-Remaining:
+          $ref: '#/components/headers/RateLimitRemaining'
+        RateLimit-Reset:
+          $ref: '#/components/headers/RateLimitReset'
+      content:
+        text/html:
+          schema:
+            $ref: '#/components/schemas/PlainTextError'
+          example: Too many requests from this IP, please try again after 1 second
+  schemas:
+    PlainTextError:
+      type: string
+      description: |
+        Shared error shape of the plain HTTP routes: the body is a short human-readable
+        message sent as text (Express sends it with `Content-Type: text/html`), not JSON.
+    HealthOk:
+      type: object
+      required:
+        - ok
+        - cache
+      properties:
+        ok:
+          type: boolean
+          const: true
+        cache:
+          $ref: '#/components/schemas/BlockCacheStats'
+    HealthError:
+      type: object
+      required:
+        - ok
+        - error
+      properties:
+        ok:
+          type: boolean
+          const: false
+        error:
+          type: string
+          description: The database driver's error message.
+    BlockCacheStats:
+      type: object
+      description: Counters of this instance's block-aware GraphQL response cache.
+      required:
+        - enabled
+        - entries
+        - hits
+        - misses
+        - invalidations
+      properties:
+        enabled:
+          type: boolean
+        entries:
+          type: integer
+          minimum: 0
+        hits:
+          type: integer
+          minimum: 0
+        misses:
+          type: integer
+          minimum: 0
+        invalidations:
+          type: integer
+          minimum: 0
