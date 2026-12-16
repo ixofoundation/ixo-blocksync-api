@@ -53,11 +53,34 @@ const keyFor = (body: any): string =>
 
 const UNCACHEABLE = /\bmutation\b|tokenomics/i;
 
-// Express middleware for POST /graphql. Relies on express.json() having
-// parsed the body (grafserv accepts the pre-parsed req.body).
+// The cacheable request of a POST body (parsed by express.json()) or of a
+// GET's query string (GraphQL over GET: query, variables as a JSON string,
+// operationName). GET variables are parsed so a GET and the equivalent POST
+// share one cache entry; unparseable variables are left to grafserv's 400.
+const cacheableRequest = (req: Parameters<RequestHandler>[0]): any | null => {
+	if (req.method === 'POST') return req.body;
+	if (req.method !== 'GET') return null;
+	const { query, variables, operationName } = req.query;
+	if (typeof query !== 'string') return null;
+	let parsedVariables: unknown = null;
+	if (typeof variables === 'string' && variables !== '') {
+		try {
+			parsedVariables = JSON.parse(variables);
+		} catch {
+			return null;
+		}
+	} else if (variables !== undefined) {
+		return null;
+	}
+	if (operationName !== undefined && typeof operationName !== 'string') return null;
+	return { query, variables: parsedVariables, operationName: operationName || null };
+};
+
+// Express middleware for POST and GET /graphql. Relies on express.json() having
+// parsed a POST body (grafserv accepts the pre-parsed req.body).
 export const blockCacheMiddleware: RequestHandler = (req, res, next) => {
-	if (!BLOCK_CACHE || req.method !== 'POST') return next();
-	const body = req.body;
+	if (!BLOCK_CACHE) return next();
+	const body = cacheableRequest(req);
 	if (!body || typeof body.query !== 'string' || UNCACHEABLE.test(body.query)) return next();
 
 	const key = keyFor(body);

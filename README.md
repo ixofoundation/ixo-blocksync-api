@@ -17,6 +17,7 @@ the existing `ixo-blocksync` v4 GraphQL API.
 | Path | Description |
 | --- | --- |
 | `POST /graphql` | GraphQL API (same schema shape as ixo-blocksync) |
+| `GET /graphql?query=…` | The same GraphQL API over GET (queries only; `variables` as a JSON string, `operationName`). Weak `ETag` + `Cache-Control: no-cache`, so a repeated query revalidates with `If-None-Match` and gets a body-less `304` until the answer changes |
 | `GET /graphiql` | Ruru (GraphiQL) with Grafast plan visualisation |
 | `GET /graphql/schema.graphql` | Exported SDL (written on boot) |
 | `GET /api/claims/collection/:id/claims` | Paginated collection claims (same contract as ixo-blocksync) |
@@ -92,7 +93,7 @@ Notes:
 - `RPC` is only needed for the `tokenomicsSupply*` GraphQL fields (they read
   the chain, not the DB).
 - **Block-aware response cache** (`BLOCK_CACHE`, default on): GraphQL POST
-  responses are cached in-process and the entire cache is flushed the moment
+  and GET responses are cached in-process and the entire cache is flushed the moment
   the indexer commits a block (pg_notify trigger on `"Chain"` - apply
   `scripts/block-notify-trigger.sql` once per database - plus a
   `BLOCK_CACHE_BACKSTOP_MS` poll as a safety net). Because the database only
@@ -102,6 +103,12 @@ Notes:
   (none exist), `tokenomics*` operations (chain-RPC backed) and responses
   over `BLOCK_CACHE_MAX_ENTRY_BYTES` are never cached. `X-Cache: HIT|MISS`
   is set on cacheable requests; `/healthz` reports cache stats.
+- **CORS**: open to every origin; preflights carry
+  `Access-Control-Max-Age: 7200`, so a browser sends one preflight per origin
+  every 2 hours instead of one per GraphQL POST. GraphQL over GET needs no
+  preflight at all. A GET and the equivalent POST share one block-cache
+  entry. The static schema is mounted after GraphQL, so `GET /graphql` is
+  never redirected to `/graphql/` (it was before v1.4).
 
 ## Request analytics logging
 

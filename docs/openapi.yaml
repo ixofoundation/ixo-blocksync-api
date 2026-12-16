@@ -1,13 +1,14 @@
 openapi: 3.1.0
 info:
   title: IXO Blocksync GraphQL API (plain HTTP routes)
-  version: 0.1.0
+  version: 0.2.0
   summary: Plain HTTP routes beside the Blocksync GraphQL API.
   description: |
     IXO Blocksync is the read API over indexed IXO Protocol chain data: entities, claims,
     tokens, DAOs, transactions, messages, IID documents, names, bonds and tokenomics. The
     main interface is GraphQL (`POST /graphql`, PostGraphile 5 with the V4-compatible
-    schema). GraphQL is not described here: its full schema is in
+    schema; read queries also work as `GET /graphql?query=…&variables=…`, which needs no
+    CORS preflight and answers a repeated query with `304` via `ETag`/`If-None-Match`). GraphQL is not described here: its full schema is in
     [`docs/schema.graphql`](https://github.com/ixofoundation/ixo-blocksync-api/blob/develop/docs/schema.graphql),
     each server also serves its current schema at `GET /graphql/schema.graphql`, and
     `GET /graphiql` opens an interactive explorer in the browser. There are no mutations
@@ -17,7 +18,7 @@ info:
     schema download and two liveness checks.
 
     **Who may use it.** Anyone. No route needs a credential, and CORS is open to every
-    origin.
+    origin. Preflight responses carry `Access-Control-Max-Age: 7200` (2 hours).
 
     **Limits.** Each client IP may make 200 requests per second (all routes together,
     GraphQL included). Responses carry the IETF draft rate-limit headers `RateLimit-Policy`,
@@ -71,7 +72,7 @@ x-ixo-graphql:
   schema: docs/schema.graphql
   explorer: /graphiql
 x-ixo-omitted:
-  - group: GraphQL endpoint (POST /graphql)
+  - group: GraphQL endpoint (POST /graphql, GET /graphql?query=)
     reason: GraphQL, described by docs/schema.graphql rather than OpenAPI.
   - group: GraphQL explorer (GET /graphiql)
     reason: Browser UI (Ruru/GraphiQL), not an API.
