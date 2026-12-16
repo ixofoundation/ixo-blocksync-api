@@ -91,6 +91,12 @@ export const preset: GraphileConfig.Preset = {
     graphiql: true,
     graphiqlPath: "/graphiql",
     websockets: false,
+    // Read queries over GET (GraphQL-over-HTTP): a GET without a
+    // Content-Type is a CORS "simple request", so browsers send no preflight
+    // at all, and the response can carry an ETag (cache/http-cache.ts).
+    // grafserv only runs `query` operations over GET (mutations get 405), and
+    // mutations are disabled in this API anyway.
+    graphqlOverGET: true,
     // v4 bodySizeLimit "500kB" -> bytes
     maxRequestLength: 500_000,
   },

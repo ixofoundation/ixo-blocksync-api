@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { postgraphile } from "postgraphile";
 import { grafserv } from "postgraphile/grafserv/express/v4";
 import { preset } from "./preset.js";
-import { app } from "./app.js";
+import { app, mountStatic } from "./app.js";
 import { EXPORT_SCHEMA_PATH, PORT } from "./env.js";
 import { logger } from "./logger.js";
 import { startBlockCacheInvalidator } from "./cache/block-cache.js";
@@ -23,6 +23,8 @@ server.on("error", (err) => {
 });
 
 await serv.addTo(app, server);
+// After grafserv so GET /graphql reaches it (see mountStatic in app.ts).
+mountStatic(app);
 
 startBlockCacheInvalidator();
 
